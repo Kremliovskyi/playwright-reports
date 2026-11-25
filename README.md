@@ -47,6 +47,7 @@ The [`playwright-reports` skill](templates/skills/playwright-reports/SKILL.md)
 queries a running hub from any working directory. It can:
 
 - Find current or archived reports by metadata, date or recency and resolve their local paths.
+- Label a newly downloaded CI report by its exact folder, without guessing from dates or existing metadata.
 - Find the registered failure-analysis output directory, its grouped issues, optional final assessment, and per-attempt evidence.
 - Start **Analyze Failures** on an explicitly requested current report; replacing existing output requires separate confirmation.
 - Compare test durations, failures and retries across reports and investigate when a slowdown began.

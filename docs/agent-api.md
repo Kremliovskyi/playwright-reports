@@ -32,6 +32,17 @@ Resolves a selected report descriptor into local analysis-ready values such as t
 
 Treat `reportRef` as opaque. Do not construct report filesystem paths from it.
 
+### Label a newly placed report
+
+For new CI downloads, the skill creates a `playwright-report_<epoch-milliseconds>`
+folder under Current Reports and keeps workflow identifiers in metadata.
+After extraction finishes, `GET /api/reports` rescans the configured directories.
+Match the known destination folder name exactly against `current[].id`; check
+scan warnings before writing. `POST /api/report-metadata` accepts `reportId`,
+`reportUuid`, `reportPath` (the matched entry's `id`, `uuid`, `path`) and the
+full `metadata` string. This replaces metadata rather than appending labels.
+Verify the same UUID and saved text via `GET /api/agent/reports/search?scope=current`.
+
 ## Find failure-analysis output
 
 Call `GET /api/report-info?reportId=...` with the search descriptor's `id` and

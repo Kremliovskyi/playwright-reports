@@ -41,32 +41,34 @@ The application runs locally because it needs access to Playwright projects, rep
 | [Agent API](docs/agent-api.md)                | Discover and prepare reports for `playwright-traces-reader`         |
 | [Troubleshooting](docs/troubleshooting.md)    | Startup, report discovery, runner, Copilot, and BrowserStack checks |
 
-## Agent Skills
+## Copilot skill
 
-This project owns the `playwright-reports` (discovery and vault access) and
-`analyze-playwright-trends` (test history, regression investigation and exact
-attempt-to-trace handoff) skills. Trace parsing remains in the reader package's
-`analyze-playwright-traces` skill.
+The [`playwright-reports` skill](templates/skills/playwright-reports/SKILL.md)
+queries a running hub from any working directory. It can:
+
+- Find current or archived reports by metadata, date or recency and resolve their local paths.
+- Find the registered failure-analysis output directory, its grouped issues, optional final assessment, and per-attempt evidence.
+- Start **Analyze Failures** on an explicitly requested current report; replacing existing output requires separate confirmation.
+- Compare test durations, failures and retries across reports and investigate when a slowdown began.
+- Resolve an exact test attempt to its report link and available traces for a local trace reader.
 
 From this checkout:
 
 ```bash
 npm run build
-node dist/cli.js init-skills /path/to/test-project
+node dist/cli.js init-skills
 ```
 
-Once this package is installed in the target project, use
-`npx playwright-reports init-skills`. Both skills are installed into
-`.github/skills/`; existing files are skipped unless `--force` is supplied.
-Output is JSON by default, with `--format text` available. Installing skills
-does not start the hub or modify reports.
+This installs **only** `~/.copilot/skills/playwright-reports/SKILL.md` (or
+`$COPILOT_HOME/skills/playwright-reports/SKILL.md` if configured). Start a fresh
+Copilot chat or use `/skills reload` in Copilot CLI. If the package is installed
+in your project, `npx playwright-reports init-skills` does the same thing.
 
-Install or refresh the trace skill separately using
-`npx playwright-traces-reader init-skills /path/to/test-project`. Older installed
-trace skills retain their combined instructions until refreshed. The reader's
-existing hub CLI commands remain compatible, but reports-owned skills use this
-project's HTTP API directly. See [Agent API](docs/agent-api.md) for the contracts
-and read-only verification commands.
+For a project-only install, pass its directory: `init-skills .` targets the
+current project's `.github/skills/`. Existing files are skipped unless you pass
+`--force`. Neither mode removes older skills, installs the reader's
+`analyze-playwright-traces` skill, or starts the hub. See the [Agent API](docs/agent-api.md)
+for endpoints and verification.
 
 ## Development
 

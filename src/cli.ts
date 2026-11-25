@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import { constants } from "node:fs";
 import { parseArgs } from "node:util";
@@ -15,7 +16,9 @@ async function main(): Promise<void> {
   });
   if (values.help) {
     console.log(
-      "Usage: playwright-reports init-skills [targetDir] [--format json|text] [--force]"
+      "Usage: playwright-reports init-skills [targetDir] [--format json|text] [--force]\n" +
+      "Installs playwright-reports in the personal Copilot skills directory (~/.copilot/skills by default).\n" +
+      "Pass a project directory to install in its .github/skills instead."
     );
     return;
   }
@@ -23,35 +26,41 @@ async function main(): Promise<void> {
     throw new Error("Expected: playwright-reports init-skills [targetDir]");
   if (values.format !== "json" && values.format !== "text")
     throw new Error('Invalid format. Expected "json" or "text".');
-  const target = path.resolve(positionals[1] ?? process.cwd());
-  const templates = path.resolve(__dirname, "../templates/skills");
-  const skills: { name: string; skillPath: string; status: string }[] = [];
-  for (const name of (await fs.readdir(templates)).sort()) {
-    const source = path.join(templates, name, "SKILL.md");
-    const skillPath = path.join(target, ".github/skills", name, "SKILL.md");
-    await fs.mkdir(path.dirname(skillPath), { recursive: true });
-    let status = "installed";
-    try {
-      await fs.copyFile(
-        source,
-        skillPath,
-        values.force ? 0 : constants.COPYFILE_EXCL
-      );
-    } catch (error) {
-      if (!values.force && (error as NodeJS.ErrnoException).code === "EEXIST")
-        status = "skipped";
-      else throw error;
-    }
-    skills.push({ name, skillPath, status });
+  const name = "playwright-reports";
+  const source = path.resolve(__dirname, "../templates/skills", name, "SKILL.md");
+  const skillsDir =
+    positionals[1] === undefined
+      ? path.resolve(
+          process.env.COPILOT_HOME || path.join(homedir(), ".copilot"),
+          "skills"
+        )
+      : path.resolve(positionals[1], ".github/skills");
+  const skillPath = path.join(skillsDir, name, "SKILL.md");
+  await fs.mkdir(path.dirname(skillPath), { recursive: true });
+  let status = "installed";
+  try {
+    await fs.copyFile(
+      source,
+      skillPath,
+      values.force ? 0 : constants.COPYFILE_EXCL
+    );
+  } catch (error) {
+    if (!values.force && (error as NodeJS.ErrnoException).code === "EEXIST")
+      status = "skipped";
+    else throw error;
   }
   console.log(
     values.format === "json"
       ? JSON.stringify(
-          { schemaVersion: 1, command: "init-skills", skills },
+          {
+            schemaVersion: 1,
+            command: "init-skills",
+            skills: [{ name, skillPath, status }]
+          },
           null,
           2
         )
-      : skills.map((skill) => `${skill.status}: ${skill.skillPath}`).join("\n")
+      : `${status}: ${skillPath}`
   );
 }
 

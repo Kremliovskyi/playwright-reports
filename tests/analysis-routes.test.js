@@ -9,9 +9,16 @@ const {
 
 test("dashboard persists the canonical published bundle while keeping report ownership", async (t) => {
   const hub = await startHub(t, "", { ARTIFACT_TEST_REAL_ANALYZER: "1" });
-  const response = await hub.request("/api/failures", {
-    reportPath: "/reports/current/fixture-report/index.html",
-  });
+  const discover = () => hub.request("/api/agent/reports/search?scope=current", undefined, "GET");
+  const { data: { reports: [report] } } = await discover();
+  const getInfo = () => hub.request(
+    "/api/report-info?" + new URLSearchParams({ reportId: report.id }), undefined, "GET",
+  );
+  const before = await getInfo();
+  assert.equal(before.data.reportUuid, report.uuid);
+  assert.deepEqual(before.data.runs, []);
+  const target = { reportPath: report.dashboardPath, reportUuid: report.uuid };
+  const response = await hub.request("/api/failures", target);
   assert.equal(response.status, 200, JSON.stringify(response.data));
   assert.equal(response.data.ai.analyzed, 2);
   assert.equal(response.data.grouping.problemCount, 1);
@@ -71,14 +78,31 @@ test("dashboard persists the canonical published bundle while keeping report own
     assert.equal(record.issues.length, 1);
     assert.equal(record.model, "synthetic-small");
   }
-  const info = await hub.request(
-    "/api/report-info?reportId=fixture-report",
-    undefined,
-    "GET",
-  );
+  // The final-only index is empty, but the registered bundle is already usable.
+  assert.deepEqual((await discover()).data.reports[0].analysisFiles, []);
+  const info = await getInfo();
   assert.equal(info.data.runs.length, 1);
-  assert.equal(info.data.runs[0].groupedAnalysisExists, true);
-  assert.equal(info.data.runs[0].createdAt, result.createdAt);
+  const [run] = info.data.runs;
+  assert.equal(run.runName, result.runId);
+  assert.equal(run.runDirExists, true);
+  assert.equal(run.runDir, response.data.runDir);
+  assert.equal(run.createdAt, result.createdAt);
+  assert.equal(run.groupedAnalysisExists, true);
+  assert.equal(run.groupedAnalysisFile, path.join(run.runDir, "grouped-analysis.md"));
+  assert.match(fs.readFileSync(run.groupedAnalysisFile, "utf8"), /Unexpected response/);
+  assert.equal(run.analysisFileExists, false);
+
+  const final = path.join(run.runDir, "final-analysis.md");
+  fs.writeFileSync(final, "# Comparison with previous run");
+  const updated = await getInfo();
+  assert.equal(updated.data.runs[0].analysisFileExists, true);
+  assert.equal(updated.data.runs[0].analysisFile, final);
+  const unconfirmed = await hub.request("/api/failures", target);
+  assert.equal(unconfirmed.status, 409);
+  assert.equal(unconfirmed.data.code, "ANALYSIS_REPLACEMENT_REQUIRED");
+  assert.equal(unconfirmed.data.inventory.version, updated.data.analysisInventory.version);
+  assert.equal(unconfirmed.data.runId, updated.data.analysisInventory.entries[0].id);
+  assert.equal(fs.readFileSync(final, "utf8"), "# Comparison with previous run");
   const relocated = path.join(
     hub.root,
     "downloaded wrapper with spaces",

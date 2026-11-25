@@ -4,54 +4,60 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
+const { startHub } = require("./helpers/hub.cjs");
+const { reportHtml, trendTest } = require("./trends-fixture.cjs");
 
 const cli = path.resolve(__dirname, "../dist/cli.js");
-const run = (...args) =>
-  spawnSync(process.execPath, [cli, ...args], { encoding: "utf8" });
+const run = (args, options) =>
+  spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", ...options });
 
-test("skill installer copies packaged templates, keeps local edits and supports explicit replacement", async () => {
-  const target = await fs.mkdtemp(path.join(os.tmpdir(), "reports-skills-"));
-  try {
-    const result = run("init-skills", target);
+test("installs only the merged skill in the personal home by default and preserves project opt-in", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "reports-skills-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const home = path.join(root, "home");
+  const cwd = path.join(root, "unrelated project");
+  await fs.mkdir(cwd);
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  delete env.COPILOT_HOME;
+  const install = (...args) => {
+    const result = run(["init-skills", ...args], { cwd, env });
     assert.equal(result.status, 0, result.stderr);
-    const payload = JSON.parse(result.stdout);
-    assert.equal(payload.schemaVersion, 1);
-    assert.equal(payload.command, "init-skills");
-    const templates = path.resolve(__dirname, "../templates/skills");
-    assert.deepEqual(
-      payload.skills.map((skill) => skill.name),
-      (await fs.readdir(templates)).sort(),
-    );
-    for (const skill of payload.skills) {
-      assert.equal(skill.status, "installed");
-      const content = await fs.readFile(skill.skillPath, "utf8");
-      assert.equal(
-        content,
-        await fs.readFile(path.join(templates, skill.name, "SKILL.md"), "utf8"),
-      );
-      const normalized = content.replace(/\r\n/g, "\n");
-      assert.ok(
-        normalized.startsWith(`---\nname: ${skill.name}\ndescription: `),
-      );
-      assert.ok(normalized.includes("\n---\n"));
-    }
-    const destination = payload.skills[0].skillPath;
-    await fs.writeFile(destination, "local edits");
-    const repeated = run("init-skills", target);
-    assert.equal(repeated.status, 0, repeated.stderr);
-    assert.ok(
-      JSON.parse(repeated.stdout).skills.every(
-        (skill) => skill.status === "skipped",
-      ),
-    );
-    assert.equal(await fs.readFile(destination, "utf8"), "local edits");
-    const forced = run("init-skills", target, "--force", "--format", "text");
-    assert.equal(forced.status, 0, forced.stderr);
-    assert.match(forced.stdout, /installed:/);
-    assert.notEqual(await fs.readFile(destination, "utf8"), "local edits");
-  } finally {
-    await fs.rm(target, { recursive: true, force: true });
-  }
+    return result.stdout.trimEnd();
+  };
+  const name = "playwright-reports";
+  const template = await fs.readFile(
+    path.resolve(__dirname, "../templates/skills", name, "SKILL.md"),
+    "utf8",
+  );
+  const skillsDir = path.join(home, ".copilot", "skills");
+  const skillPath = path.join(skillsDir, name, "SKILL.md");
+  assert.deepEqual(JSON.parse(install()), {
+    schemaVersion: 1,
+    command: "init-skills",
+    skills: [{ name, skillPath, status: "installed" }],
+  });
+  assert.deepEqual(await fs.readdir(skillsDir), [name]);
+  assert.equal(await fs.readFile(skillPath, "utf8"), template);
+  assert.match(template, /^---\r?\nname: playwright-reports\r?\ndescription: /);
+  await fs.writeFile(skillPath, "personal edits");
+  assert.equal(JSON.parse(install()).skills[0].status, "skipped");
+  assert.equal(await fs.readFile(skillPath, "utf8"), "personal edits");
+  assert.equal(
+    install("--force", "--format", "text"),
+    `installed: ${skillPath}`,
+  );
+  assert.equal(await fs.readFile(skillPath, "utf8"), template);
+  await assert.rejects(fs.stat(path.join(cwd, ".github")), { code: "ENOENT" });
+
+  env.COPILOT_HOME = path.join(root, "custom home");
+  const customPath = path.join(env.COPILOT_HOME, "skills", name, "SKILL.md");
+  assert.equal(JSON.parse(install()).skills[0].skillPath, customPath);
+  assert.equal(await fs.readFile(customPath, "utf8"), template);
+  const projectPath = path.join(
+    await fs.realpath(cwd), ".github", "skills", name, "SKILL.md",
+  );
+  assert.equal(JSON.parse(install(".")).skills[0].skillPath, projectPath);
+  assert.equal(await fs.readFile(projectPath, "utf8"), template);
 });
 
 test("installer rejects invalid commands and options", () => {
@@ -60,32 +66,35 @@ test("installer rejects invalid commands and options", () => {
     ["init-skills", "--format", "yaml"],
     ["init-skills", "--unknown"],
   ]) {
-    const result = run(...args);
+    const result = run(args);
     assert.equal(result.status, 1);
     assert.equal(result.stdout, "");
   }
 });
 
-test("reports skill discovers, prepares and reads vault notes through an isolated hub", async (context) => {
-  const { fork } = require("node:child_process");
-  const { once } = require("node:events");
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "reports-skill-hub-"));
-  const child = fork(path.join(__dirname, "artifact-test-server.cjs"), [], {
-    stdio: ["ignore", "ignore", "pipe", "ipc"],
-    env: {
-      ...process.env,
-      ARTIFACT_TEST_ROOT: root,
-      ARTIFACT_TEST_SEED: "browser",
-      PLAYWRIGHT_REPORTS_DB_PATH: path.join(root, "app.db"),
-    },
+test("reports skill finds registered output, compares current and archived reports, and resolves the selected retry", async (context) => {
+  const { url, root, reportRoot, request } = await startHub(context, "browser");
+  const archiveRoot = path.join(root, "archive", "previous run");
+  await fs.mkdir(path.join(archiveRoot, "data"), { recursive: true });
+  await fs.writeFile(path.join(archiveRoot, "index.html"), reportHtml());
+  const startTime = "2026-06-02T07:00:00.000Z";
+  const flaky = trendTest({
+    outcome: "flaky",
+    duration: 200000,
+    results: [
+      { retry: 0, status: "failed", startTime, duration: 50000 },
+      {
+        retry: 3, status: "passed", startTime, duration: 150000,
+        attachments: [{ name: "trace", path: "data/second.zip" }],
+      },
+    ],
   });
-  context.after(async () => {
-    const exit = once(child, "exit");
-    child.kill();
-    await exit;
-    await fs.rm(root, { recursive: true, force: true });
-  });
-  const [{ url }] = await once(child, "message");
+  await fs.writeFile(
+    path.join(reportRoot, "index.html"),
+    reportHtml([flaky], { startTime: Date.parse(startTime) }),
+  );
+  // Index the fixture once, as the dashboard would, before exercising the read-only workflow.
+  assert.equal((await fetch(url + "/api/reports")).status, 200);
   const response = await fetch(url + "/api/agent/reports/search?scope=current");
   assert.equal(response.status, 200);
   const search = await response.json();
@@ -107,15 +116,18 @@ test("reports skill discovers, prepares and reads vault notes through an isolate
   assert.ok(
     (await fs.stat(prepared.analysisTarget.reportDataPath)).isDirectory(),
   );
-  const list = await (await fetch(url + "/api/agent/vault/list")).json();
-  assert.ok(
-    list.files.some((file) => file.filename === report.analysisFiles[0]),
+  const info = await request(
+    "/api/report-info?" + new URLSearchParams({ reportId: report.id }), undefined, "GET",
   );
-  const note = await fetch(
-    url + "/api/agent/vault/" + encodeURIComponent(report.analysisFiles[0]),
-  );
-  assert.equal(note.status, 200);
-  assert.equal(await note.text(), "Preserve fixture-report-analysis-0");
+  assert.equal(info.status, 200);
+  assert.equal(info.data.reportUuid, report.uuid);
+  assert.equal(info.data.analysisInventory.needsReview, false);
+  const [run] = info.data.runs;
+  assert.equal(run.runDirExists, true);
+  assert.equal(run.groupedAnalysisExists, true);
+  assert.equal(await fs.readFile(run.groupedAnalysisFile, "utf8"), "Grouped fixture-report-analysis-0");
+  assert.equal(run.analysisFileExists, true);
+  assert.equal(await fs.readFile(run.analysisFile, "utf8"), "Preserve fixture-report-analysis-0");
   assert.equal((await fetch(url + "/api/agent/vault/missing")).status, 404);
   assert.equal(
     (await fetch(url + "/api/agent/reports/prepare?reportRef=missing")).status,
@@ -142,13 +154,35 @@ test("reports skill discovers, prepares and reads vault notes through an isolate
     ).reports.length,
     1,
   );
-  assert.equal(
-    (
-      await (
-        await fetch(url + "/api/agent/reports/search?scope=archive")
-      ).json()
-    ).reports.length,
-    0,
+  const archives = await (
+    await fetch(url + "/api/agent/reports/search?scope=archive")
+  ).json();
+  assert.equal(archives.reports.length, 1);
+  const [previous] = archives.reports;
+  assert.deepEqual(previous.analysisFiles, []);
+  const history = await request("/api/trends", {
+    reportUuids: [previous.uuid, report.uuid],
+    testQuery: "completes the order",
+  });
+  assert.equal(history.status, 200);
+  const past = history.data.candidates.find((entry) => entry.reportUuid === previous.uuid);
+  const current = history.data.candidates.find((entry) => entry.reportUuid === report.uuid);
+  assert.deepEqual([past.passed, past.total], [120000, 120000]);
+  assert.deepEqual([current.passed, current.total], [150000, 200000]);
+  const { version } = history.data.reports.find((entry) => entry.uuid === current.reportUuid);
+  const passed = current.attempts.find((attempt) => attempt.status === "passed");
+  const params = new URLSearchParams({
+    testId: current.testId, version, run: String(passed.index),
+  });
+  const resolved = await request(
+    `/api/agent/trends/reports/${current.reportUuid}/attempt?${params}`, undefined, "GET",
+  );
+  assert.equal(resolved.status, 200);
+  assert.equal(resolved.data.attempt.retry, 3);
+  assert.equal(resolved.data.traceAvailability, "available");
+  assert.deepEqual(
+    resolved.data.traces.map((trace) => trace.tracePath),
+    [path.join(reportRoot, "data", "second.zip")],
   );
   const Database = require("better-sqlite3");
   const database = new Database(path.join(root, "app.db"), { readonly: true });

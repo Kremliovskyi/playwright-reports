@@ -25,7 +25,9 @@ data may be sent to Copilot. Only analyze reports approved for that service.
 3. Keep the dashboard open while the row progress bar is active. Large reports and antivirus scanning can make this operation take time.
 4. When analysis finishes, use **Copy Relative Path**, **View index.json**, or **View grouped-analysis.md** in the completion dialog.
 
-Each report retains one analysis output set. When an analysis already exists, **Analyze Failures** opens a warning with **Delete & Analyze** and **Cancel**. Confirming permanently removes the previous output and its saved vault note before generation starts. If the new run fails, the previous analysis cannot be restored. Cancel, Escape, and closing the warning leave existing files unchanged. Invalid configuration or unavailable Copilot access is checked before deletion.
+An agent can also [launch Analyze Failures through the hub API](agent-api.md#launch-analyze-failures) on explicit request. Looking up the existing output directory in Report Info does not launch a run.
+
+Each report retains one analysis output set. When an analysis already exists, **Analyze Failures** opens a warning with **Delete & Analyze** and **Cancel**. Confirming permanently removes the previous output and its saved analysis before generation starts. If the new run fails, the previous analysis cannot be restored. Cancel, Escape, and closing the warning leave existing files unchanged. Invalid configuration or unavailable Copilot access is checked before deletion.
 
 The dashboard calls the package's shared `analyzeFailures` pipeline, including
 queued trace preparation, and writes below the Current Reports Directory:
@@ -86,6 +88,7 @@ run-<UTC timestamp>-<random suffix>/
 |-- analysis-result.json
 |-- summary.md
 |-- grouped-analysis.md
+|-- final-analysis.md (optional, authored separately)
 |-- <sanitized-test-title>__retry0/
 |   |-- evidence.json
 |   |-- ai-analysis.md

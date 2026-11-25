@@ -5,7 +5,7 @@ const { fork } = require("node:child_process");
 const { once } = require("node:events");
 
 async function startHub(context, seed = "", extraEnv = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "reports-test-hub-"));
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "reports-test-hub-"));
   const databasePath = path.join(root, "app.db");
   const child = fork(path.join(__dirname, "../artifact-test-server.cjs"), [], {
     cwd: path.join(__dirname, "../.."),

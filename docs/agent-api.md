@@ -32,7 +32,39 @@ Resolves a selected report descriptor into local analysis-ready values such as t
 
 Treat `reportRef` as opaque. Do not construct report filesystem paths from it.
 
-## Final-analysis access and import
+## Find failure-analysis output
+
+Call `GET /api/report-info?reportId=...` with the search descriptor's `id` and
+verify the returned `reportUuid` against its `uuid`. Use `runs[]`, **not**
+`analysisFiles` or the vault list, to discover output even when no final exists.
+Each entry identifies `runName`, `runDir`/`runDirExists`,
+`groupedAnalysisFile`/`groupedAnalysisExists`, and `analysisFile`/`analysisFileExists`
+(the final). Inspect `analysisInventory.needsReview` and `issues`; do not guess
+between conflicting artifacts. A retained Markdown file can outlive its run directory.
+
+In a live bundle, `grouped-analysis.md` groups issues across this run's failed
+attempts; `final-analysis.md` is an optional, separately authored assessment.
+Use `index.json` to locate per-attempt evidence, and `analysis-result.json` for
+status and coverage. See [analysis directory layout](failure-analysis.md#analysis-directory-layout).
+
+## Launch Analyze Failures
+
+For an explicit request on a current report approved for Copilot processing,
+use the same `POST /api/failures` as the dashboard. Send JSON
+`{ "reportPath": "<descriptor.dashboardPath>", "reportUuid": "<descriptor.uuid>" }`.
+This is a long-running **mutation**, not a status probe. It can send unredacted
+test evidence to Copilot. The response includes `status`, `success`, `runDir`,
+`analysisResult`, `coverage` and `warnings`; HTTP 200 alone does not imply
+complete analysis. After completion look up the run in Report Info. A failed
+request can still leave registered diagnostic output; do not retry blindly.
+
+On `409 ANALYSIS_REPLACEMENT_REQUIRED`, show the affected inventory paths.
+Only after explicit approval of permanent deletion, add `replaceRunId` from
+the response's `runId` and `analysisVersion` from `inventory.version`. Do not
+reuse approval for a changed inventory. Busy, identity, review, recovery and
+Copilot configuration errors must be resolved, not bypassed.
+
+## Final-note access and import
 
 - `GET /api/agent/vault/list` lists registered finals with `reportId`, `reportUuid`, `runName`, compatibility `filename`, `mtime`, and scoped raw `url`; review its `issues` too.
 - `GET /api/analysis-run/final?reportId=...&runName=...` returns raw Markdown.
@@ -49,23 +81,26 @@ Treat `reportRef` as opaque. Do not construct report filesystem paths from it.
 Imports accept server-local directories for current reports, copy the source and
 make no AI calls. Do not invoke mutation endpoints without user approval.
 
-## Installed Skills
+## Installed skill
 
-Build this checkout and run `node dist/cli.js init-skills /path/to/project`, or
-use `npx playwright-reports init-skills` from a project where this package is
-installed. Templates are packaged under `templates/skills/` and copied into
-`.github/skills/`. Existing files are skipped; `--force` replaces them.
+Build this checkout and run `node dist/cli.js init-skills`, or use
+`npx playwright-reports init-skills` where this package is installed. With no
+target, the destination is `~/.copilot/skills/playwright-reports/SKILL.md` (under
+`$COPILOT_HOME/skills` if `COPILOT_HOME` is set). An explicit project directory,
+including `.`, still targets its `.github/skills/playwright-reports/SKILL.md`.
+An existing file is skipped; `--force` replaces only that skill file.
 The default JSON response is `{ schemaVersion: 1, command: "init-skills", skills }`,
-where each entry has `name`, absolute `skillPath`, and `status` (`installed` or
-`skipped`). `--format text` is also supported.
+with one entry containing `name`, absolute `skillPath`, and `status` (`installed`
+or `skipped`). `--format text` is also supported.
 
-- `playwright-reports`: report discovery, local preparation and existing vault notes.
-- `analyze-playwright-trends`: historical test lookup, timing comparisons and
-  exact-attempt trace resolution, with explicit identity and evidence checks.
-- `analyze-playwright-traces` is installed separately by the reader. Refresh
-  older installations to replace their combined discovery/trace instructions.
+The [packaged skill](../templates/skills/playwright-reports/SKILL.md) covers
+discovery, local preparation, failure-analysis output and explicitly requested
+generation, historical timing comparisons and exact-attempt trace resolution.
+Use `/playwright-reports` for what used to
+be `/analyze-playwright-trends`. The installer does not migrate or delete prior
+project copies, or install the separate project-level trace reader skill.
 
-These skills use the HTTP API with `curl --fail-with-body --silent --show-error`.
+The merged skill uses the HTTP API with `curl --fail-with-body --silent --show-error`.
 Use the supplied base URL, `PLAYWRIGHT_REPORTS_BASE_URL`, or the local default
 `http://127.0.0.1:9333`. The hub must already be running. Local analysis paths
 must be consumed on the hub machine.
@@ -125,8 +160,8 @@ and trace evidence. A single report cannot establish regression onset.
 
 ## Compatibility CLI Workflow
 
-The reader retains these hub commands for existing integrations. New report
-skills use the reports API directly, so installing them does not depend on
+The reader retains these hub commands for existing integrations. The reports
+skill uses the reports API directly, so installing it does not depend on
 discovery commands in the reader.
 
 ```bash
@@ -156,6 +191,9 @@ Dashboard-generated manual digests share a report-owned `tmp/digests-<reportUuid
 
 `npm test` builds both targets and runs the API, installer, identity, retry,
 baseline, stale-source and unsafe-path regression tests in isolated storage.
+For the skill alone, run `npm run build && node --test tests/skills.test.js tests/report-trends.test.js`.
+The synthetic fixtures include current and archived reports, final notes and
+retries; neither a real hub nor a real report is needed.
 To exercise every documented trace-skill command on a supplied real report:
 
 ```bash

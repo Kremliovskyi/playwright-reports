@@ -169,26 +169,11 @@ screen attribution remain reader responsibilities. No statistical onset or
 screen attribution is claimed by this endpoint: those need comparable history
 and trace evidence. A single report cannot establish regression onset.
 
-## Compatibility CLI Workflow
+## Hand off a report to the trace reader
 
-The reader retains these hub commands for existing integrations. The reports
-skill uses the reports API directly, so installing it does not depend on
-discovery commands in the reader.
-
-```bash
-npx playwright-traces-reader search-reports "UAT EU" --limit 1
-npx playwright-traces-reader prepare-report <reportRef>
-npx playwright-traces-reader failures <reportRootPath>
-npx playwright-traces-reader summary <tracePath>
-npx playwright-traces-reader vault-read <runName>
-```
-
-The intended sequence is:
-
-1. Search for a report in the dashboard's persisted index.
-2. Prepare the selected `reportRef` to resolve its local path.
-3. Run a `playwright-traces-reader` analysis command against that path.
-4. Read a named analysis file when the search result exposes one.
+1. Use the [reports skill](#installed-skill) or the [search and prepare endpoints](#report-discovery) to obtain the selected report's local `reportRootPath`.
+2. On the machine that owns that path, run `npx playwright-traces-reader failures "$reportRootPath" ./trace-analysis` for report-wide triage, or `npx playwright-traces-reader find-traces "$reportRootPath" "test name"` to locate one test's traces. Keep the output directory outside the source report.
+3. For an existing final analysis note, use the [final-note API](#final-note-access-and-import), not the trace reader.
 
 ## Responsibility boundary
 

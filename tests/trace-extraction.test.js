@@ -93,6 +93,34 @@ test("existing extraction directories and non-ZIP files stay unchanged", async t
   workers.closed();
 });
 
+test("streamed extraction preserves multi-chunk resources, file timestamps and empty directories", async t => {
+  const root = fixture(t, 0);
+  const zip = new AdmZip();
+  const resource = Buffer.alloc(2 * 1024 * 1024, "trace resource\n");
+  const modified = new Date(2024, 5, 1, 10, 30, 0);
+  zip.addFile("resources/body", resource).header.time = modified;
+  zip.addFile("snapshots/empty/", Buffer.alloc(0));
+  zip.writeZip(path.join(root, "trace.zip"));
+
+  assert.equal(await extractReportTraces(root), 1);
+  const output = path.join(root, "trace", "resources", "body");
+  assert.deepEqual(fs.readFileSync(output), resource);
+  assert.equal(fs.statSync(output).mtimeMs, modified.getTime());
+  assert.deepEqual(fs.readdirSync(path.join(root, "trace", "snapshots", "empty")), []);
+});
+
+test("a readable ZIP with a bad entry checksum is not published", async t => {
+  const root = fixture(t, 1);
+  const file = path.join(root, "trace-0.zip");
+  const zip = new AdmZip(file);
+  const entry = zip.getEntry("test.trace");
+  entry.header.crc = (entry.header.crc ^ 1) >>> 0;
+  zip.writeZip(file);
+
+  await assert.rejects(extractReportTraces(root), /checksum mismatch: test\.trace/);
+  assert.deepEqual(fs.readdirSync(root), ["trace-0.zip"]);
+});
+
 test("500 archives still use only four reusable workers", async t => {
   const root = fixture(t, 500);
   const workers = monitor(t);

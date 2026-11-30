@@ -33,6 +33,14 @@ import { assertExclusiveAnalysis } from "./analysis-storage";
 import { assertReportInstance } from "./report-storage";
 import { withReportPreparation } from "./report-preparation";
 import {
+  MAX_BYTES,
+  MAX_DEPTH,
+  MAX_FILES,
+  MAX_METADATA_BYTES,
+  withImportSource,
+  type ImportSource,
+} from "./analysis-import-source";
+import {
   activeImports,
   appConfig,
   broadcastJson,
@@ -40,9 +48,6 @@ import {
   reportIsBusy,
 } from "./runtime";
 
-const MAX_METADATA_BYTES = 16 * 1024 * 1024;
-const MAX_FILES = 100_000;
-const MAX_BYTES = 10 * 1024 * 1024 * 1024;
 type SourceFile = { relative: string; size: number; hash: string };
 
 function bundleVersion(
@@ -118,7 +123,7 @@ async function fingerprint(root: string, signal?: AbortSignal) {
   let bytes = 0;
   async function visit(directory: string, depth = 0): Promise<void> {
     signal?.throwIfAborted();
-    if (depth > 128)
+    if (depth > MAX_DEPTH)
       throw new ArtifactError(
         "IMPORT_LIMIT",
         "Import directory depth exceeds 128.",
@@ -180,48 +185,12 @@ async function fingerprint(root: string, signal?: AbortSignal) {
   };
 }
 
-async function selectRoot(input: unknown): Promise<string> {
-  if (typeof input !== "string" || !path.isAbsolute(input.trim()))
-    throw new ArtifactError(
-      "INVALID_BUNDLE",
-      "Enter an absolute directory path on the dashboard machine.",
-    );
-  const root = path.resolve(input.trim());
-  assertOwnedPath(path.parse(root).root, root);
-  if (!fs.statSync(root).isDirectory())
-    throw new ArtifactError("INVALID_BUNDLE", "Source must be a directory.");
-  const isBundle = (candidate: string) =>
-    fs.existsSync(path.join(candidate, "index.json")) ||
-    fs.existsSync(path.join(candidate, "analysis-result.json"));
-  if (isBundle(root)) return root;
-  const candidates = (await fs.promises.readdir(root, { withFileTypes: true }))
-    .filter(
-      (entry) => entry.isDirectory() && isBundle(path.join(root, entry.name)),
-    )
-    .map((entry) => path.join(root, entry.name));
-  if (candidates.length !== 1)
-    throw new ArtifactError(
-      "SELECT_BUNDLE",
-      candidates.length
-        ? `Select one exact run directory:\n${candidates.join("\n")}`
-        : "No analysis bundle was found in this directory.",
-    );
-  assertOwnedPath(root, candidates[0]);
-  return candidates[0];
-}
-
-export async function inspectImport(
-  sourcePath: unknown,
+async function inspectImport(
+  input: ImportSource,
   report: ReportRecord,
   signal?: AbortSignal,
 ) {
-  const source = await selectRoot(sourcePath);
-  const runName = path.basename(source);
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(runName))
-    throw new ArtifactError(
-      "INVALID_BUNDLE",
-      "The run directory name is not portable.",
-    );
+  const source = input.root;
   const snapshot = await fingerprint(source, signal);
   const manifestPath = path.join(source, "index.json");
   if (!fs.existsSync(manifestPath) || !fs.statSync(manifestPath).isFile())
@@ -231,6 +200,18 @@ export async function inspectImport(
     );
   const resultFile = path.join(source, "analysis-result.json");
   const result = fs.existsSync(resultFile) ? readJson(resultFile) : undefined;
+  const runName =
+    input.flatZipName !== undefined && result?.schemaVersion === 2
+      ? result.runId
+      : input.flatZipName ?? path.basename(source);
+  if (
+    typeof runName !== "string" ||
+    !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(runName)
+  )
+    throw new ArtifactError(
+      "INVALID_BUNDLE",
+      "The run directory name is not portable.",
+    );
   let createdAt = "";
   const warnings: string[] = [];
   if (result) {
@@ -432,7 +413,7 @@ export async function inspectImport(
       "Association unverified: the HTML report has insufficient matching trace metadata.",
     );
   return {
-    source,
+    source: input.sourcePath,
     runName,
     createdAt,
     grouped,
@@ -448,6 +429,10 @@ export async function inspectImport(
         }
       : null,
     ...snapshot,
+    version: input.checkArchive
+      ? contentVersion(JSON.stringify([runName, snapshot.version]))
+      : snapshot.version,
+    copyVersion: snapshot.version,
   };
 }
 
@@ -525,6 +510,25 @@ async function writeJournal(directory: string, journal: object) {
     fs.closeSync(fd);
   }
   await renameImportedArtifact(temporary, path.join(directory, "import.json"));
+}
+
+function withPreparedSource<T>(
+  req: Request,
+  res: Response,
+  use: (source: ImportSource, signal: AbortSignal) => Promise<T>,
+) {
+  const controller = new AbortController();
+  res.once("close", () => {
+    if (!res.writableEnded)
+      controller.abort(new Error("Import connection closed."));
+  });
+  return withReportPreparation(() =>
+    withImportSource(
+      req.body.sourcePath,
+      (source) => use(source, controller.signal),
+      controller.signal,
+    ),
+  );
 }
 
 export function registerImportRoutes(app: Express): void {
@@ -648,13 +652,16 @@ export function registerImportRoutes(app: Express): void {
         : undefined;
     if (!report || !report.reportPath.startsWith("/reports/current/"))
       return res.status(400).json({ error: "Select a current report." });
-    const bundle = await inspectImport(req.body.sourcePath, report);
+    const bundle = await withPreparedSource(req, res, (source, signal) =>
+      inspectImport(source, report, signal),
+    );
     const runs = getAnalysisRuns(report.uuid);
     const inventory = analysisInventory(appConfig, runs);
     return res.json({
       ...bundle,
       files: undefined,
       directories: undefined,
+      copyVersion: undefined,
       fileCount: bundle.files.length,
       reportUuid: report.uuid,
       inventory,
@@ -681,23 +688,14 @@ export function registerImportRoutes(app: Express): void {
       return res.status(409).json({ error: "Report is busy." });
     activeImports.add(report.uuid);
     const config = appConfig;
-    const controller = new AbortController();
-    res.once("close", () => {
-      if (!res.writableEnded)
-        controller.abort(new Error("Import connection closed."));
-    });
     let staging = "";
     let published = "";
     let committed = false;
     let recoveryRequired = false;
     const backups: { source: string; backup: string }[] = [];
     try {
-      await withReportPreparation(async () => {
-        const bundle = await inspectImport(
-          req.body.sourcePath,
-          report,
-          controller.signal,
-        );
+      const result = await withPreparedSource(req, res, async (source, signal) => {
+        const bundle = await inspectImport(source, report, signal);
         if (req.body.sourceVersion !== bundle.version)
           throw new ArtifactError(
             "ANALYSIS_CHANGED",
@@ -733,12 +731,12 @@ export function registerImportRoutes(app: Express): void {
           runs.length === 1 &&
           runs[0].runDir === destination &&
           fs.existsSync(destination) &&
-          (await fingerprint(destination, controller.signal)).version ===
+          (await fingerprint(destination, signal)).version ===
             bundleVersion(bundle.files, bundle.directories, bundle.finalName)
         ) {
+          source.checkArchive?.();
           committed = true;
-          res.json({ success: true, unchanged: true });
-          return;
+          return { success: true, unchanged: true };
         }
         if (runs.length && req.body.replaceRunId !== runs[0].id)
           throw new ArtifactError(
@@ -796,8 +794,8 @@ export function registerImportRoutes(app: Express): void {
             recursive: true,
           });
         for (const [index, file] of bundle.files.entries()) {
-          controller.signal.throwIfAborted();
-          const original = validateRelative(bundle.source, file.relative);
+          signal.throwIfAborted();
+          const original = validateRelative(source.root, file.relative);
           const target = path.join(copied, file.relative);
           await fs.promises.mkdir(path.dirname(target), { recursive: true });
           await fs.promises.copyFile(
@@ -812,10 +810,10 @@ export function registerImportRoutes(app: Express): void {
           });
         }
         if (
-          (await fingerprint(copied, controller.signal)).version !==
-            bundle.version ||
-          (await fingerprint(bundle.source, controller.signal)).version !==
-            bundle.version
+          (await fingerprint(copied, signal)).version !==
+            bundle.copyVersion ||
+          (!source.checkArchive &&
+            (await fingerprint(source.root, signal)).version !== bundle.copyVersion)
         )
           throw new ArtifactError(
             "ANALYSIS_CHANGED",
@@ -825,12 +823,13 @@ export function registerImportRoutes(app: Express): void {
           await renameImportedArtifact(
             path.join(copied, bundle.finalName),
             path.join(copied, FINAL_ANALYSIS_FILENAME),
-            controller.signal,
+            signal,
           );
         journal.version = (
-          await fingerprint(copied, controller.signal)
+          await fingerprint(copied, signal)
         ).version;
         await writeJournal(staging, journal);
+        source.checkArchive?.();
         assertReportInstance(report, report.uuid, report.reportPath);
         if (
           analysisInventory(config, getAnalysisRuns(report.uuid)).version !==
@@ -840,14 +839,14 @@ export function registerImportRoutes(app: Express): void {
             "ANALYSIS_CHANGED",
             "Analysis changed during copying.",
           );
-        controller.signal.throwIfAborted();
+        signal.throwIfAborted();
         for (const [index, file] of oldPaths.entries()) {
           const backup = path.join(staging, `previous-${index}`);
-          await renameImportedArtifact(file, backup, controller.signal);
+          await renameImportedArtifact(file, backup, signal);
           backups.push({ source: file, backup });
         }
         fs.mkdirSync(path.dirname(destination), { recursive: true });
-        await renameImportedArtifact(copied, destination, controller.signal);
+        await renameImportedArtifact(copied, destination, signal);
         published = destination;
         const run: NewAnalysisRun = {
           id: newId,
@@ -870,10 +869,11 @@ export function registerImportRoutes(app: Express): void {
         committed = true;
         await cleanupTransaction(staging);
         staging = "";
-        res.json({ success: true, warnings: bundle.warnings, run });
+        return { success: true, warnings: bundle.warnings, run };
       });
+      res.json(result);
     } catch (error) {
-      if (committed) {
+      if (committed && staging) {
         recoveryRequired = true;
         throw new ArtifactError(
           "IMPORT_RECOVERY_REQUIRED",

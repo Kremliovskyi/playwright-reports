@@ -43,7 +43,8 @@
     "jiti": "^2.6.1",
     "markdown-it": "^14.3.3",
     "pm2": "^7.0.4",
-    "tree-kill": "^1.2.2"
+    "tree-kill": "^1.2.2",
+    "yauzl": "^3.4.0"
   },
   "overrides": {
     "pm2": {
@@ -59,6 +60,7 @@
     "@types/express": "^5.0.6",
     "@types/markdown-it": "^14.1.2",
     "@types/node": "^25.3.3",
+    "@types/yauzl": "^3.4.0",
     "concurrently": "^9.2.1",
     "typescript": "^5.9.3"
   },

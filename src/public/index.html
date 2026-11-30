@@ -1386,13 +1386,13 @@
         </div>
         <div class="modal-body modal-body-padded">
           <p id="analysis-import-description" class="form-hint">
-            Select an output directory containing index.json.
+            Select an analysis output directory or ZIP containing index.json.
             grouped-analysis.md and final-analysis.md are optional.
           </p>
           <div class="form-group">
-            <label for="analysis-import-path">Directory on the dashboard machine</label>
+            <label for="analysis-import-path">Directory or ZIP on the dashboard machine</label>
             <input id="analysis-import-path" automation-id="analysis-import-path" class="path-input full-width"
-              placeholder="Absolute run directory or GitHub extraction wrapper" />
+              placeholder="Absolute path to the run directory, its wrapper, or a ZIP" />
           </div>
           <button type="button" class="btn" automation-id="analysis-import-inspect">Inspect</button>
           <pre data-import-preview automation-id="analysis-import-preview" style="white-space: pre-wrap; overflow-wrap: anywhere"></pre>

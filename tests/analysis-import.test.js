@@ -63,6 +63,71 @@ const commitBody = (preview) => ({
   confirmUnverified: true,
 });
 
+test("ZIPs preview and import through the directory API, with unchanged sources and versioned confirmation", async (t) => {
+  const { hub, source, runName } = await sourceFixture(t);
+  fs.mkdirSync(path.join(source, "empty-evidence"));
+  const directory = await inspect(hub, source);
+  const file = path.join(hub.root, "CI download.zip");
+  function writeZip(prefix) {
+    const zip = new AdmZip();
+    zip.addLocalFolder(source, prefix);
+    zip.writeZip(file);
+  }
+  writeZip(runName);
+  const first = await inspect(hub, file);
+  assert.equal(first.source, file);
+  assert.equal(first.runName, runName);
+  assert.equal(first.fileCount, directory.fileCount);
+  assert.equal(first.bytes, directory.bytes);
+  assert.equal(first.destination, directory.destination);
+  assert.equal(first.inventory.version, directory.inventory.version);
+  fs.appendFileSync(path.join(source, "final-analysis.md"), "\nUpdated before import");
+  writeZip(runName);
+  const stale = await hub.request("/api/analysis/import", commitBody(first));
+  assert.equal(stale.data.code, "ANALYSIS_CHANGED");
+  const preview = await inspect(hub, file);
+  const body = commitBody(preview);
+  assert.equal((await hub.request("/api/analysis/import", {
+    ...body, confirmUnverified: false,
+  })).data.code, "ASSOCIATION_UNVERIFIED");
+  assert.equal((await hub.request("/api/analysis/import", {
+    ...body, replaceRunId: undefined,
+  })).data.code, "ANALYSIS_REPLACEMENT_REQUIRED");
+  const original = fs.readFileSync(file);
+  const imported = await hub.request("/api/analysis/import", body);
+  assert.equal(imported.status, 200, JSON.stringify(imported.data));
+  assert.equal(digest(imported.data.run.runDir), digest(source));
+  assert.deepEqual(fs.readFileSync(file), original);
+
+  // CI may zip just the contents and use a transport name unrelated to the run.
+  writeZip("");
+  const flat = await inspect(hub, file);
+  assert.equal(flat.runName, runName);
+  assert.equal(flat.version, preview.version);
+  assert.equal((await hub.request("/api/analysis/import", commitBody(flat))).data.unchanged, true);
+});
+
+test("invalid or ambiguous ZIPs cannot replace the registered output", async (t) => {
+  const { hub, source, runName } = await sourceFixture(t);
+  const before = (await info(hub)).data.runs;
+  const file = path.join(hub.root, "analysis.zip");
+  const preview = () => hub.request("/api/analysis/import/preview", { ...target, sourcePath: file });
+  fs.writeFileSync(file, "not a ZIP");
+  assert.equal((await preview()).data.code, "INVALID_BUNDLE");
+  const ambiguous = new AdmZip();
+  for (const prefix of ["first", "second"])
+    ambiguous.addFile(prefix + "/index.json", Buffer.from("{}"));
+  ambiguous.writeZip(file);
+  assert.equal((await preview()).data.code, "SELECT_BUNDLE");
+  const linked = new AdmZip();
+  linked.addLocalFolder(source, runName);
+  const link = linked.addFile(runName + "/linked", Buffer.from("index.json"));
+  link.attr = (0o120777 << 16) >>> 0;
+  linked.writeZip(file);
+  assert.equal((await preview()).data.code, "INVALID_BUNDLE");
+  assert.deepEqual((await info(hub)).data.runs, before);
+});
+
 test("import registers grouped and final, scoped reads are safe, and deleting output preserves only the managed final", async (t) => {
   const { hub, source, runName } = await sourceFixture(t);
   const original = digest(source);
@@ -383,11 +448,18 @@ test("legacy imports normalize the final filename and keep unknown analysis date
       .isDirectory(),
   );
   assert.equal(digest(legacy), before);
+  const zipPath = legacy + ".zip";
+  const zip = new AdmZip();
+  zip.addLocalFolder(legacy);
+  zip.writeZip(zipPath);
+  const flat = await inspect(hub, zipPath);
+  assert.equal(flat.runName, path.basename(legacy));
+  assert.equal(flat.finalName, path.basename(legacy) + ".md");
   assert.equal(
     (
       await hub.request(
         "/api/analysis/import",
-        commitBody(await inspect(hub, legacy)),
+        commitBody(flat),
       )
     ).data.unchanged,
     true,

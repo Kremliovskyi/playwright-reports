@@ -133,10 +133,14 @@ knowledge base remains optional context, not a storage destination.
 
 ### Import a downloaded analysis
 
-1. Download/unzip the HTML report and analysis artifact on the dashboard machine.
-   Add the HTML report to Current Reports normally.
+1. Download the HTML report and analysis artifact on the dashboard machine.
+   Unzip the HTML report and add it to Current Reports normally. The analysis
+   artifact can stay zipped.
 2. Open that report's **Info > Import output directory** dialog, paste the absolute
-   run directory (or a wrapper with exactly one immediate run child), then **Inspect**.
+   path to the run directory, a wrapper with exactly one immediate run child,
+   or a `.zip` file with either layout, then **Inspect**. For a ZIP with files
+   at its root, the run name comes from the schema-2 result's `runId`, or from
+   the ZIP filename without its extension for a legacy bundle.
    `index.json` is required; `grouped-analysis.md` and `final-analysis.md` are
    optional and their presence is shown in the preview.
 3. Review provenance, dates, sizes, grouped/final detection and warnings. If trace

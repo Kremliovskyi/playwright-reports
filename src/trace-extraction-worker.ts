@@ -1,4 +1,5 @@
-import AdmZip from "adm-zip";
+import { mkdir } from "node:fs/promises";
+import { extractZipToStaging } from "./zip-extraction";
 
 export interface ExtractionTask {
   zipFile: string;
@@ -9,10 +10,14 @@ export type ExtractionResult =
   | { ok: true }
   | { ok: false; error: string };
 
-process.on("message", (task: ExtractionTask) => {
+process.on("message", async (task: ExtractionTask) => {
   let result: ExtractionResult;
   try {
-    new AdmZip(task.zipFile).extractAllTo(task.stagingDir, true);
+    await mkdir(task.stagingDir);
+    const entries = await extractZipToStaging(task.zipFile, task.stagingDir, {
+      preserveFileTimes: true,
+    });
+    if (!entries) throw new Error("Trace ZIP is empty.");
     result = { ok: true };
   } catch (error) {
     result = {

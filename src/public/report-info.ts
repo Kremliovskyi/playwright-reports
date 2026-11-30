@@ -260,7 +260,7 @@ namespace ReportInfoPanel {
       const currentInspection = inspectionId;
       importInspect.disabled = true;
       importStatus.textContent =
-        "Inspecting the directory and report association...";
+        "Inspecting the analysis bundle and report association...";
       try {
         const response = await fetch("/api/analysis/import/preview", {
           method: "POST",
@@ -326,7 +326,7 @@ namespace ReportInfoPanel {
         !(await openConfirm({
           title: "Replace analysis",
           message:
-            "This replaces the current analysis, including its final. The imported source directory remains unchanged.",
+            "This replaces the current analysis, including its final. The source directory or ZIP remains unchanged.",
           path: selected.inventory.entries
             .flatMap((entry) => [
               ...(entry.output ? [entry.output.path] : []),

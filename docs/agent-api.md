@@ -84,13 +84,17 @@ Copilot configuration errors must be resolved, not bypassed.
 - `/api/agent/vault/:filename`, `/api/vault/:filename/raw`, `/vault/:filename` and the legacy PUT alias work only for an unambiguous registered run. They never create arbitrary vault files.
 - `POST /api/analysis/reconcile` with `reportId` and `reportUuid` detects externally written finals and copies unambiguous legacy notes without modifying originals.
 - `GET /api/analysis/legacy` lists old configured-vault Markdown for explicit review.
-- `POST /api/analysis/import/preview`: `{reportId, reportUuid, sourcePath}`; returns provenance, artifacts, warnings, source `version`, destination and current `inventory`.
+- `POST /api/analysis/import/preview`: `{reportId, reportUuid, sourcePath}`; `sourcePath` is an absolute **hub-local analysis output directory or `.zip` file**. Supply the run contents at the root or in one immediate run folder. Returns the resolved `source` (the original ZIP path for archives), `runName`, `verified`, provenance, artifacts, warnings, source `version`, destination and current `inventory`.
 - `POST /api/analysis/import`: the same identity/path plus `sourceVersion`, `analysisVersion`, optional `replaceRunId`, and `confirmUnverified`. Use versions from preview; replacement requires explicit approval.
 - `GET /api/analysis/import/recovery?reportId=...` lists interrupted transactions.
 - `POST /api/analysis/import/recover`: `{reportId, reportUuid, transaction}`; explicitly restores pre-commit storage or finishes committed cleanup.
 
-Imports accept server-local directories for current reports, copy the source and
-make no AI calls. Do not invoke mutation endpoints without user approval.
+Pass the preview's `source` as `sourcePath`, `version` as `sourceVersion` and
+`inventory.version` as `analysisVersion`. Preview does not register or replace
+anything. Commit copies into the selected current report's managed storage;
+neither input format is modified and no AI calls are made. This is a path API,
+not a client file upload. See [import layout and limits](failure-analysis.md#import-a-downloaded-analysis).
+Do not invoke mutation endpoints without user approval.
 
 ## Installed skill
 
@@ -106,7 +110,7 @@ or `skipped`). `--format text` is also supported.
 
 The [packaged skill](../templates/skills/playwright-reports/SKILL.md) covers
 discovery, local preparation, failure-analysis output and explicitly requested
-generation, historical timing comparisons and exact-attempt trace resolution.
+generation or import, historical timing comparisons and exact-attempt trace resolution.
 Use `/playwright-reports` for what used to
 be `/analyze-playwright-trends`. The installer does not migrate or delete prior
 project copies, or install the separate project-level trace reader skill.

@@ -114,9 +114,10 @@ Click **Delete** on one row, or select rows and choose **Actions > Delete select
 
 Click **Extract** on a report to unpack its Playwright trace `.zip` files into raw trace data on the host machine. Extraction is available per report; archive and delete support bulk selection.
 
-Current and Archived reports use up to four reusable worker processes. Each ZIP
-is extracted into private staging, then its complete folder is published beside
-the ZIP. Existing destination folders are left untouched. If extraction fails,
+Current and Archived reports use up to four reusable worker processes. Each worker
+streams one ZIP entry at a time into private staging and verifies its checksum.
+Only the complete folder is published beside the ZIP. Existing destination folders
+are left untouched. If extraction fails,
 workers finish their active jobs before staging is cleaned and the error is shown;
 already published complete folders remain available and a retry skips them.
 Legacy folders are still treated as existing extractions, not revalidated.

@@ -186,10 +186,7 @@ an HTML report, trace ZIP or raw Playwright `test-results` in its place.
 ## Launch Analyze Failures (explicit request only)
 
 Use this for a user asking to **run** the dashboard's Analyze Failures on a
-specific current report. Check Report Info first. The operation writes a new
-output bundle and can send unredacted test source, errors, page content and
-network evidence to the hub's configured Copilot models. Proceed only for
-reports approved for that service. Do not send credentials or request tokens.
+specific current report. Check Report Info first.
 
 1. Set `dashboard_path` and `report_uuid` from the selected descriptor's
    `dashboardPath` and `uuid`. Send them as JSON values, not shell syntax.

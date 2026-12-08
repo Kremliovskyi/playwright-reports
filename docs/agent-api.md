@@ -63,8 +63,7 @@ status and coverage. See [analysis directory layout](failure-analysis.md#analysi
 For an explicit request on a current report approved for Copilot processing,
 use the same `POST /api/failures` as the dashboard. Send JSON
 `{ "reportPath": "<descriptor.dashboardPath>", "reportUuid": "<descriptor.uuid>" }`.
-This is a long-running **mutation**, not a status probe. It can send unredacted
-test evidence to Copilot. The response includes `status`, `success`, `runDir`,
+This is a long-running **mutation**, not a status probe. The response includes `status`, `success`, `runDir`,
 `analysisResult`, `coverage` and `warnings`; HTTP 200 alone does not imply
 complete analysis. After completion look up the run in Report Info. A failed
 request can still leave registered diagnostic output; do not retry blindly.

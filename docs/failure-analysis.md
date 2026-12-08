@@ -14,10 +14,6 @@ copy of the analysis engine.
 
 Use the **Copilot** tab in [Preferences](configuration.md#copilot) to configure an optional GitHub token and select the small per-trace model and big grouping model. Authentication follows the [documented precedence](configuration.md#copilot). The header chip checks access only.
 
-Both model stages run without tools or repository instructions. Evidence is not
-automatically redacted: test source, errors, page content, and selected network
-data may be sent to Copilot. Only analyze reports approved for that service.
-
 ## Analyze a report
 
 1. Open the overflow menu on a current report.

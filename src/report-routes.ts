@@ -16,6 +16,7 @@ import {
   ArtifactError,
   preserveArchiveAnalyses,
   managedAnalysisPaths,
+  reportArtifactRoot,
 } from "./report-artifacts";
 import {
   assertCurrentReportSource,
@@ -252,6 +253,15 @@ export function registerReportRoutes(app: Express): void {
         }
 
         purgeReportDigests(reportUuid);
+        for (const kind of ["analysis", "digests"] as const) {
+          try {
+            fs.rmdirSync(reportArtifactRoot(appConfig.currentPath, reportUuid, kind));
+          } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code;
+            if (code !== "ENOENT" && code !== "ENOTEMPTY" && code !== "EEXIST")
+              console.warn(`Failed to remove empty ${kind} directory during archive:`, error);
+          }
+        }
       } catch (error) {
         console.warn("Post-archive cleanup failed:", error);
       }

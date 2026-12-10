@@ -91,7 +91,7 @@ Click **Archive** for one report, or select current reports and choose **Actions
 
 Archive preserves `<archivePath>/analysis/<reportUuid>/<runName>/final-analysis.md`, or `grouped-analysis.md` there if no final exists. It never retains the whole raw bundle. This applies per existing mapping without consolidating legacy duplicates. When neither artifact exists, the report can still be archived.
 
-Preservation completes before moving the report or deleting output. An unreadable source, destination conflict, or copy failure stops Archive and surfaces an error rather than discarding the only analysis. Ephemeral output and trace digest directories are cleaned up after the report move succeeds.
+Preservation completes before moving the report or deleting output. An unreadable source, destination conflict, or copy failure stops Archive and surfaces an error rather than discarding the only analysis. After the move succeeds, Archive cleans up ephemeral output and trace digests. It also removes `tmp/analysis-<reportUuid>/` and `tmp/digests-<reportUuid>/` if they are empty, leaving the shared `tmp/` directory and other reports' folders alone.
 
 The archived report's **Info** dialog retains copy/open/edit access under **Grouped analysis** for a grouped fallback. It remains distinct from a final **Analysis file**, is not listed by vault/agent APIs, and is removed when the archived report is deleted.
 

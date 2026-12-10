@@ -859,6 +859,7 @@ for (const mode of [
     assert.equal(current.runs.length, 1);
     assert.equal(current.runs[0].runDir, "");
     assert.equal(fs.existsSync(run.runDir), false);
+    assert.equal(fs.existsSync(path.dirname(run.runDir)), false);
     assert.equal(current.analysisInventory.needsReview, false);
     const final = mode === "final" || mode === "archived-final";
     const fallback = mode === "grouped" || mode === "no-vault";
@@ -930,6 +931,24 @@ for (const mode of [
     assert.equal(fs.existsSync(preserved), false);
   });
 }
+
+test("archive only prunes empty temp directories belonging to the report", async (context) => {
+  const { root, request, report, run } = await lifecycleServer(context);
+  const currentPath = path.join(root, "current");
+  const { uuid, reportPath } = report();
+  const untracked = path.join(path.dirname(run.runDir), "keep.txt");
+  fs.writeFileSync(untracked, "Keep this file");
+  const emptyDigests = reportArtifactRoot(currentPath, uuid, "digests");
+  const otherReport = reportArtifactRoot(currentPath, "other-uuid", "analysis");
+  fs.mkdirSync(emptyDigests);
+  fs.mkdirSync(otherReport);
+
+  const archived = await request("/api/archive", { reportPath });
+  assert.equal(archived.status, 200, JSON.stringify(archived.data));
+  assert.equal(fs.existsSync(emptyDigests), false);
+  assert.equal(fs.readFileSync(untracked, "utf8"), "Keep this file");
+  assert.ok(fs.existsSync(otherReport));
+});
 
 for (const failure of [
   "destination-conflict",
